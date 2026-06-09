@@ -1,0 +1,775 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ION · Centro de Control Logístico — Demo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&family=Rajdhani:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+  /* ============================================================
+     ION — Demo de triage logístico (100% front, sin backend)
+     Paleta marca ION: cyan #24B3E6 sobre fondo oscuro (HUD/JARVIS)
+     ============================================================ */
+  :root{
+    --bg:        #050a11;
+    --bg-2:      #0a1320;
+    --panel:     rgba(13, 24, 38, 0.72);
+    --panel-2:   rgba(9, 17, 28, 0.85);
+    --line:      rgba(36, 179, 230, 0.22);
+    --line-soft: rgba(36, 179, 230, 0.10);
+    --cyan:      #24B3E6;
+    --cyan-2:    #6fe0ff;
+    --txt:       #cfe6f2;
+    --txt-dim:   #6f8aa0;
+    --danger:    #ff4d5e;   /* falso positivo */
+    --warn:      #ffb02e;   /* baja prioridad  */
+    --ok:        #2ee6a6;   /* confirmada      */
+    --op1:       #24B3E6;   /* Operario 1 · Norte  */
+    --op2:       #8a7dff;   /* Operario 2 · Centro */
+    --op3:       #2ee6a6;   /* Operario 3 · Sur    */
+    --radius:    14px;
+  }
+
+  *{ box-sizing:border-box; }
+  html,body{ height:100%; margin:0; }
+  body{
+    background:
+      radial-gradient(1200px 700px at 18% -10%, rgba(36,179,230,.10), transparent 60%),
+      radial-gradient(900px 600px at 110% 120%, rgba(138,125,255,.10), transparent 55%),
+      var(--bg);
+    color:var(--txt);
+    font-family:'Rajdhani', system-ui, sans-serif;
+    overflow:hidden;
+  }
+  /* scanlines sutiles */
+  body::after{
+    content:""; position:fixed; inset:0; pointer-events:none; z-index:9999; opacity:.35;
+    background:repeating-linear-gradient(to bottom, rgba(255,255,255,.015) 0 1px, transparent 1px 3px);
+  }
+
+  .app{ height:100vh; display:flex; flex-direction:column; padding:14px 18px 16px; gap:12px; }
+
+  /* ---------------- Topbar ---------------- */
+  .topbar{ display:flex; align-items:center; gap:16px; }
+  .brand{ display:flex; align-items:center; gap:12px; }
+  .brand .orb-mini{
+    width:30px; height:30px; border-radius:50%;
+    background:radial-gradient(circle at 35% 30%, #bff0ff, var(--cyan) 45%, #0b5e80 90%);
+    box-shadow:0 0 14px var(--cyan), inset 0 0 8px rgba(255,255,255,.6);
+    animation:breathe 3.2s ease-in-out infinite;
+  }
+  .brand h1{
+    font-family:'Orbitron', sans-serif; font-weight:700; font-size:18px;
+    letter-spacing:3px; margin:0; color:#eaf7ff;
+  }
+  .brand h1 b{ color:var(--cyan); }
+  .brand .sub{ font-size:12px; letter-spacing:1px; color:var(--txt-dim); margin-top:1px; }
+  .topbar .spacer{ flex:1; }
+  .clock{ font-family:'Orbitron'; font-size:13px; letter-spacing:2px; color:var(--txt-dim); }
+
+  .controls{ display:flex; gap:10px; align-items:center; }
+  .btn{
+    font-family:'Rajdhani'; font-weight:700; font-size:14px; letter-spacing:1px;
+    color:#021018; background:linear-gradient(180deg, var(--cyan-2), var(--cyan));
+    border:none; border-radius:10px; padding:10px 18px; cursor:pointer;
+    box-shadow:0 0 0 1px rgba(36,179,230,.4), 0 6px 18px rgba(36,179,230,.25);
+    transition:transform .12s ease, box-shadow .2s ease, opacity .2s;
+    text-transform:uppercase;
+  }
+  .btn:hover{ transform:translateY(-1px); box-shadow:0 0 0 1px rgba(36,179,230,.6), 0 10px 26px rgba(36,179,230,.4); }
+  .btn:active{ transform:translateY(0); }
+  .btn[disabled]{ opacity:.35; cursor:not-allowed; transform:none; box-shadow:none; filter:grayscale(.4); }
+  .btn.ghost{
+    color:var(--cyan); background:transparent;
+    box-shadow:inset 0 0 0 1px var(--line);
+  }
+  .btn.ghost:hover{ background:rgba(36,179,230,.08); }
+
+  /* ---------------- Stage ---------------- */
+  .stage{ flex:1; display:grid; grid-template-columns:1.55fr 1fr; gap:14px; min-height:0; }
+  .panel{
+    background:var(--panel); border:1px solid var(--line); border-radius:var(--radius);
+    backdrop-filter:blur(6px); position:relative; overflow:hidden;
+  }
+  .panel-h{
+    display:flex; align-items:center; gap:8px; padding:10px 14px;
+    border-bottom:1px solid var(--line-soft); font-size:12px; letter-spacing:2px;
+    text-transform:uppercase; color:var(--txt-dim);
+  }
+  .panel-h .dotmark{ width:7px; height:7px; border-radius:50%; background:var(--cyan); box-shadow:0 0 8px var(--cyan); }
+
+  /* ---------------- Mapa ---------------- */
+  .map-wrap{ position:relative; }
+  .map-wrap .map-body{ position:absolute; inset:38px 0 0 0; }
+  .map-svg{ width:100%; height:100%; display:block; }
+  .corner{ position:absolute; width:18px; height:18px; border:2px solid var(--cyan); opacity:.5; }
+  .corner.tl{ top:46px; left:10px; border-right:none; border-bottom:none; }
+  .corner.tr{ top:46px; right:10px; border-left:none; border-bottom:none; }
+  .corner.bl{ bottom:10px; left:10px; border-right:none; border-top:none; }
+  .corner.br{ bottom:10px; right:10px; border-left:none; border-top:none; }
+
+  /* barrido radar */
+  .radar{
+    position:absolute; inset:0; pointer-events:none; opacity:0; transition:opacity .4s;
+    background:conic-gradient(from 0deg, rgba(36,179,230,.0) 0deg, rgba(36,179,230,.0) 300deg, rgba(36,179,230,.28) 350deg, rgba(36,179,230,.0) 360deg);
+    mix-blend-mode:screen;
+  }
+  .map-wrap.scanning .radar{ opacity:1; animation:spin 2.4s linear infinite; }
+
+  /* puntos de alerta sobre el mapa */
+  .dot{
+    position:absolute; transform:translate(-50%,-50%) scale(0);
+    width:24px; height:24px; border-radius:50%;
+    display:flex; align-items:center; justify-content:center; font-size:13px;
+    background:rgba(207,230,242,.12); border:1.5px solid var(--txt-dim);
+    color:#eaf7ff; cursor:default; z-index:3;
+    animation:pop .35s cubic-bezier(.2,1.4,.4,1) forwards;
+    transition:opacity .5s, transform .4s, border-color .4s, background .4s, box-shadow .4s, filter .4s;
+  }
+  .dot::after{
+    content:""; position:absolute; inset:-6px; border-radius:50%;
+    border:1.5px solid currentColor; opacity:.6; animation:ping 1.6s ease-out infinite;
+  }
+  .dot.s-new{ color:var(--cyan); border-color:var(--cyan); box-shadow:0 0 12px rgba(36,179,230,.5); }
+  .dot.s-false{ color:var(--danger); border-color:var(--danger); background:rgba(255,77,94,.10); opacity:.0; transform:translate(-50%,-50%) scale(.4); }
+  .dot.s-false::after{ display:none; }
+  .dot.s-low{ color:var(--warn); border-color:var(--warn); opacity:.45; filter:saturate(.7); }
+  .dot.s-low::after{ display:none; }
+  .dot.s-real{ box-shadow:0 0 16px currentColor; transform:translate(-50%,-50%) scale(1.12); }
+  .dot.s-real::after{ animation:ping 1.2s ease-out infinite; }
+
+  /* ---------------- Columna derecha ---------------- */
+  .side{ display:flex; flex-direction:column; gap:14px; min-height:0; }
+
+  /* Tarjeta ION */
+  .ion-card{ display:flex; flex-direction:column; min-height:0; flex:1; }
+  .ion-top{ display:flex; gap:14px; padding:14px; align-items:center; border-bottom:1px solid var(--line-soft); }
+  .orb{
+    width:62px; height:62px; border-radius:50%; flex:none; position:relative;
+    background:radial-gradient(circle at 35% 30%, #d6f6ff, var(--cyan) 42%, #084a66 92%);
+    box-shadow:0 0 22px rgba(36,179,230,.65), inset 0 0 14px rgba(255,255,255,.55);
+    animation:breathe 3.2s ease-in-out infinite;
+  }
+  .orb::before{
+    content:""; position:absolute; inset:-7px; border-radius:50%;
+    border:1px solid var(--line); animation:spin 7s linear infinite;
+  }
+  .ion-card.thinking .orb{ animation:breathe 1s ease-in-out infinite; box-shadow:0 0 34px var(--cyan), inset 0 0 14px #fff; }
+  .ion-card.thinking .orb::before{ animation:spin 1.1s linear infinite; border-color:var(--cyan); }
+  .ion-meta{ flex:1; min-width:0; }
+  .ion-meta .name{ font-family:'Orbitron'; letter-spacing:2px; color:#eaf7ff; font-size:15px; }
+  .ion-meta .state{ font-size:13px; color:var(--cyan-2); letter-spacing:1px; height:18px; }
+  .counter{ text-align:right; }
+  .counter .num{ font-family:'Orbitron'; font-size:30px; color:#fff; line-height:1; text-shadow:0 0 16px rgba(36,179,230,.6); }
+  .counter .lbl{ font-size:10px; letter-spacing:2px; color:var(--txt-dim); text-transform:uppercase; }
+
+  .progress{ height:4px; background:rgba(36,179,230,.12); position:relative; }
+  .progress > i{ position:absolute; left:0; top:0; bottom:0; width:0%; background:linear-gradient(90deg, var(--cyan), var(--cyan-2)); box-shadow:0 0 10px var(--cyan); transition:width .25s; }
+
+  .feed{ flex:1; overflow-y:auto; padding:8px 10px; display:flex; flex-direction:column; gap:6px; scrollbar-width:thin; scrollbar-color:var(--line) transparent; }
+  .feed::-webkit-scrollbar{ width:6px; }
+  .feed::-webkit-scrollbar-thumb{ background:var(--line); border-radius:3px; }
+  .feed-row{
+    display:grid; grid-template-columns:26px 1fr auto; align-items:center; gap:8px;
+    padding:7px 9px; border-radius:9px; background:var(--panel-2);
+    border:1px solid var(--line-soft); font-size:13px;
+    animation:slidein .3s ease; transition:opacity .4s, border-color .4s, background .4s;
+  }
+  .feed-row .ic{ font-size:15px; text-align:center; }
+  .feed-row .t .ti{ color:#dcefff; letter-spacing:.3px; line-height:1.15; }
+  .feed-row .t .lo{ color:var(--txt-dim); font-size:11px; letter-spacing:.5px; }
+  .pill{ font-size:10px; font-weight:700; letter-spacing:1px; padding:3px 7px; border-radius:20px; text-transform:uppercase; white-space:nowrap;
+         background:rgba(111,138,160,.16); color:var(--txt-dim); border:1px solid transparent; }
+  .pill.pending{ color:var(--cyan); background:rgba(36,179,230,.12); }
+  .pill.scan{ color:#021018; background:var(--cyan); }
+  .pill.false{ color:var(--danger); background:rgba(255,77,94,.14); }
+  .pill.low{ color:var(--warn); background:rgba(255,176,46,.14); }
+  .pill.real{ color:#021018; }
+  .feed-row.dim{ opacity:.4; }
+  .feed-row.killed{ opacity:.18; border-color:rgba(255,77,94,.3); }
+
+  /* Capacidad humana */
+  .human{ padding:10px 14px; }
+  .human .hrow{ display:flex; justify-content:space-between; align-items:baseline; font-size:12px; letter-spacing:1px; color:var(--txt-dim); text-transform:uppercase; }
+  .human .hval{ font-family:'Orbitron'; font-size:13px; }
+  .hbar{ margin-top:7px; height:9px; border-radius:6px; background:rgba(255,255,255,.06); overflow:hidden; position:relative; }
+  .hbar > i{ position:absolute; left:0; top:0; bottom:0; width:0%; border-radius:6px; transition:width .3s, background .3s;
+             background:linear-gradient(90deg, var(--ok), var(--warn)); }
+  .human.saturado .hbar > i{ background:linear-gradient(90deg, var(--warn), var(--danger)); }
+  .human .tag{ float:right; font-weight:700; letter-spacing:1px; }
+  .human.saturado .tag{ color:var(--danger); animation:blink 1s steps(2) infinite; }
+
+  /* ---------------- Operarios ---------------- */
+  .ops{ display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+  .op{
+    background:var(--panel); border:1px solid var(--line-soft); border-radius:12px;
+    padding:11px 12px; position:relative; overflow:hidden; transition:border-color .3s, box-shadow .3s, transform .2s;
+  }
+  .op .top{ display:flex; align-items:center; gap:8px; }
+  .op .avatar{ width:30px; height:30px; border-radius:9px; display:flex; align-items:center; justify-content:center; font-size:15px;
+               background:rgba(255,255,255,.05); border:1px solid var(--line-soft); }
+  .op .who{ font-size:13px; color:#dcefff; font-weight:600; line-height:1.05; }
+  .op .zone{ font-size:10px; color:var(--txt-dim); letter-spacing:1px; text-transform:uppercase; }
+  .op .big{ font-family:'Orbitron'; font-size:26px; margin-top:8px; color:#fff; line-height:1; }
+  .op .big small{ font-family:'Rajdhani'; font-size:11px; color:var(--txt-dim); letter-spacing:1px; }
+  .op .status{ margin-top:4px; font-size:11px; letter-spacing:1px; color:var(--txt-dim); height:14px; }
+  .op.active{ transform:translateY(-2px); }
+  .op[data-op="0"].active{ border-color:var(--op1); box-shadow:0 0 0 1px var(--op1), 0 8px 24px rgba(36,179,230,.25); }
+  .op[data-op="1"].active{ border-color:var(--op2); box-shadow:0 0 0 1px var(--op2), 0 8px 24px rgba(138,125,255,.25); }
+  .op[data-op="2"].active{ border-color:var(--op3); box-shadow:0 0 0 1px var(--op3), 0 8px 24px rgba(46,230,166,.25); }
+  .op .barline{ position:absolute; left:0; bottom:0; height:3px; width:0%; transition:width .5s; }
+  .op[data-op="0"] .barline{ background:var(--op1); }
+  .op[data-op="1"] .barline{ background:var(--op2); }
+  .op[data-op="2"] .barline{ background:var(--op3); }
+
+  /* ---------------- Resumen ---------------- */
+  .summary{
+    position:absolute; inset:0; z-index:50; display:none; flex-direction:column;
+    align-items:center; justify-content:center; gap:18px; text-align:center;
+    background:radial-gradient(700px 400px at 50% 30%, rgba(36,179,230,.14), transparent 60%), rgba(5,10,17,.82);
+    backdrop-filter:blur(4px); animation:fade .5s ease;
+  }
+  .summary h2{ font-family:'Orbitron'; letter-spacing:3px; color:#eaf7ff; margin:0; font-size:22px; }
+  .summary .sub{ color:var(--txt-dim); letter-spacing:1px; margin-top:-8px; }
+  .sgrid{ display:flex; gap:14px; flex-wrap:wrap; justify-content:center; max-width:760px; }
+  .scard{ min-width:130px; padding:16px 20px; border-radius:14px; background:var(--panel); border:1px solid var(--line); }
+  .scard .v{ font-family:'Orbitron'; font-size:30px; }
+  .scard .k{ font-size:11px; letter-spacing:1.5px; text-transform:uppercase; color:var(--txt-dim); margin-top:4px; }
+  .scard.cyan .v{ color:var(--cyan); } .scard.red .v{ color:var(--danger); } .scard.green .v{ color:var(--ok); }
+  .saved{ font-size:15px; color:var(--cyan-2); letter-spacing:1px; max-width:560px; }
+  .saved b{ color:#fff; }
+
+  /* flying pulse (ingesta y despacho) */
+  .fly{ position:fixed; z-index:9000; width:14px; height:14px; border-radius:50%; pointer-events:none;
+        box-shadow:0 0 14px currentColor; transition:transform .55s cubic-bezier(.4,0,.2,1), opacity .55s; }
+
+  /* hint inicial */
+  .hint{ position:absolute; inset:0; display:flex; align-items:center; justify-content:center; flex-direction:column; gap:10px;
+         color:var(--txt-dim); letter-spacing:1px; z-index:4; text-align:center; pointer-events:none; }
+  .hint .big{ font-family:'Orbitron'; font-size:15px; color:var(--cyan); letter-spacing:3px; }
+
+  @keyframes pop{ to{ transform:translate(-50%,-50%) scale(1); } }
+  @keyframes ping{ 0%{ transform:scale(.7); opacity:.6; } 100%{ transform:scale(1.9); opacity:0; } }
+  @keyframes spin{ to{ transform:rotate(360deg); } }
+  @keyframes breathe{ 0%,100%{ transform:scale(1); } 50%{ transform:scale(1.06); } }
+  @keyframes slidein{ from{ opacity:0; transform:translateX(14px); } to{ opacity:1; transform:none; } }
+  @keyframes blink{ 50%{ opacity:.35; } }
+  @keyframes fade{ from{ opacity:0; } to{ opacity:1; } }
+
+  @media (max-width:920px){
+    .stage{ grid-template-columns:1fr; grid-template-rows:minmax(220px,1fr) auto; }
+    body{ overflow:auto; } .app{ height:auto; min-height:100vh; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- ===== Topbar ===== -->
+  <div class="topbar">
+    <div class="brand">
+      <div class="orb-mini"></div>
+      <div>
+        <h1><b>ION</b> · CONTROL LOGÍSTICO</h1>
+        <div class="sub">Triage autónomo de alertas — Demo</div>
+      </div>
+    </div>
+    <div class="spacer"></div>
+    <div class="clock" id="clock">--:--:--</div>
+    <div class="controls">
+      <button class="btn" id="btnPlay">▶ Iniciar</button>
+      <button class="btn ghost" id="btnNext" disabled>Analizar con ION ⟶</button>
+      <button class="btn ghost" id="btnReset" disabled>↺ Reiniciar</button>
+    </div>
+  </div>
+
+  <!-- ===== Stage ===== -->
+  <div class="stage">
+
+    <!-- Mapa -->
+    <div class="panel map-wrap" id="mapWrap">
+      <div class="panel-h"><span class="dotmark"></span> Mapa operativo · flota en ruta</div>
+      <div class="corner tl"></div><div class="corner tr"></div><div class="corner bl"></div><div class="corner br"></div>
+      <div class="map-body" id="mapBody">
+        <svg class="map-svg" id="mapSvg" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice"></svg>
+        <div class="radar"></div>
+        <div class="hint" id="hint">
+          <div class="big">SISTEMA EN ESPERA</div>
+          <div>Pulsa <b style="color:var(--cyan)">▶ Iniciar</b> para recibir el flujo de alertas</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Columna derecha -->
+    <div class="side">
+
+      <!-- Tarjeta ION -->
+      <div class="panel ion-card" id="ionCard">
+        <div class="ion-top">
+          <div class="orb"></div>
+          <div class="ion-meta">
+            <div class="name">ION</div>
+            <div class="state" id="ionState">En espera…</div>
+          </div>
+          <div class="counter">
+            <div class="num" id="cReceived">0</div>
+            <div class="lbl">Alertas recibidas</div>
+          </div>
+        </div>
+        <div class="progress"><i id="prog"></i></div>
+        <div class="feed" id="feed"></div>
+        <!-- Capacidad humana -->
+        <div class="human" id="human">
+          <div class="hrow">
+            <span>Capacidad operador humano <span class="tag" id="humanTag"></span></span>
+            <span class="hval" id="humanVal">0 / 0</span>
+          </div>
+          <div class="hbar"><i id="humanBar"></i></div>
+        </div>
+      </div>
+
+      <!-- Operarios -->
+      <div class="ops" id="ops">
+        <div class="op" data-op="0">
+          <div class="top"><div class="avatar">🧑‍🔧</div><div><div class="who">Operario 1</div><div class="zone">Zona Norte</div></div></div>
+          <div class="big"><span data-count>0</span> <small>alertas</small></div>
+          <div class="status" data-status>En espera</div>
+          <div class="barline" data-bar></div>
+        </div>
+        <div class="op" data-op="1">
+          <div class="top"><div class="avatar">🧑‍🔧</div><div><div class="who">Operario 2</div><div class="zone">Zona Centro</div></div></div>
+          <div class="big"><span data-count>0</span> <small>alertas</small></div>
+          <div class="status" data-status>En espera</div>
+          <div class="barline" data-bar></div>
+        </div>
+        <div class="op" data-op="2">
+          <div class="top"><div class="avatar">🧑‍🔧</div><div><div class="who">Operario 3</div><div class="zone">Zona Sur</div></div></div>
+          <div class="big"><span data-count>0</span> <small>alertas</small></div>
+          <div class="status" data-status>En espera</div>
+          <div class="barline" data-bar></div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ===== Resumen final ===== -->
+  <div class="summary" id="summary">
+    <h2>ION COMPLETÓ EL TRIAGE</h2>
+    <div class="sub" id="sumSub"></div>
+    <div class="sgrid">
+      <div class="scard cyan"><div class="v" id="sTotal">0</div><div class="k">Alertas recibidas</div></div>
+      <div class="scard red"><div class="v" id="sNoise">0</div><div class="k">Ruido descartado</div></div>
+      <div class="scard green"><div class="v" id="sReal">0</div><div class="k">Reales asignadas</div></div>
+    </div>
+    <div class="saved" id="sSaved"></div>
+    <button class="btn" id="btnRestart">↺ Ejecutar de nuevo</button>
+  </div>
+
+</div>
+
+<script>
+(() => {
+  "use strict";
+
+  // ===================== Configuración =====================
+  const CONFIG = {
+    total: 48,
+    spawnEvery: 210,        // ms entre alertas entrantes
+    humanEvery: 1500,       // un humano "procesa" 1 alerta cada 1.5 s
+    analysisMs: 2800,       // duración del análisis ION
+    ratio: { real: 0.46, false: 0.30, low: 0.24 },
+    humanSatAt: 0.4,        // backlog para marcar SATURADO
+  };
+
+  // Zonas → operario (color, centro en %, etiqueta)
+  const ZONES = [
+    { name: "Zona Norte",  op: 0, color: "#24B3E6", cx: 27, cy: 28 },
+    { name: "Zona Centro", op: 1, color: "#8a7dff", cx: 62, cy: 50 },
+    { name: "Zona Sur",    op: 2, color: "#2ee6a6", cx: 40, cy: 76 },
+  ];
+
+  // Catálogo de alertas logísticas
+  const CATALOG = {
+    real: [
+      { ic: "🚚", t: "Vehículo detenido en ruta" },
+      { ic: "🔧", t: "Falla mecánica reportada" },
+      { ic: "❄️", t: "Cadena de frío en riesgo" },
+      { ic: "📦", t: "Entrega fallida — cliente ausente" },
+      { ic: "🧭", t: "Desvío no autorizado de ruta" },
+      { ic: "⏱️", t: "Retraso crítico (+2 h)" },
+      { ic: "⛔", t: "Carga retenida en control" },
+    ],
+    false: [
+      { ic: "🛰️", t: "Pérdida momentánea de GPS" },
+      { ic: "🅿️", t: "Parada programada detectada" },
+      { ic: "📡", t: "Sensor recalibrando" },
+      { ic: "🔁", t: "Lectura duplicada" },
+      { ic: "🗺️", t: "Geocerca solapada" },
+    ],
+    low: [
+      { ic: "🕒", t: "Retraso menor (<15 min)" },
+      { ic: "🚧", t: "Tráfico leve en zona" },
+      { ic: "⛽", t: "Parada de combustible" },
+      { ic: "🌡️", t: "Variación mínima de temperatura" },
+    ],
+  };
+
+  const PLATES = ["TR-","FL-","VH-","LG-","CG-"];
+
+  // ===================== Estado =====================
+  const S = {
+    alerts: [],
+    spawned: 0,
+    received: 0,
+    humanDone: 0,
+    spawnTimer: null,
+    humanTimer: null,
+    clockTimer: null,
+    startTs: 0,
+    phase: "idle", // idle | ingest | analyzed | done
+  };
+
+  // ===================== Utilidades DOM =====================
+  const $ = (s, r=document) => r.querySelector(s);
+  const $$ = (s, r=document) => [...r.querySelectorAll(s)];
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  const el = {
+    play: $("#btnPlay"), next: $("#btnNext"), reset: $("#btnReset"),
+    map: $("#mapBody"), mapWrap: $("#mapWrap"), svg: $("#mapSvg"), hint: $("#hint"),
+    feed: $("#feed"), received: $("#cReceived"), prog: $("#prog"),
+    ionCard: $("#ionCard"), ionState: $("#ionState"),
+    human: $("#human"), humanBar: $("#humanBar"), humanVal: $("#humanVal"), humanTag: $("#humanTag"),
+    ops: $$("#ops .op"),
+    summary: $("#summary"), restart: $("#btnRestart"),
+    sTotal: $("#sTotal"), sNoise: $("#sNoise"), sReal: $("#sReal"), sSaved: $("#sSaved"), sumSub: $("#sumSub"),
+    clock: $("#clock"),
+  };
+
+  // ===================== Reloj =====================
+  function tickClock(){
+    const d = new Date();
+    el.clock.textContent = d.toLocaleTimeString("es-CL", { hour12:false });
+  }
+  S.clockTimer = setInterval(tickClock, 1000); tickClock();
+
+  // ===================== Mapa (SVG decorativo) =====================
+  function buildMap(){
+    const ns = "http://www.w3.org/2000/svg";
+    let svg = "";
+    // grid
+    for (let i = 10; i < 100; i += 10){
+      svg += `<line x1="${i}" y1="0" x2="${i}" y2="100" stroke="rgba(36,179,230,.06)" stroke-width=".3"/>`;
+      svg += `<line x1="0" y1="${i}" x2="100" y2="${i}" stroke="rgba(36,179,230,.06)" stroke-width=".3"/>`;
+    }
+    // rutas (líneas de flota)
+    const routes = [
+      "M5,20 C25,10 40,35 60,30 S90,45 96,38",
+      "M8,60 C30,55 45,70 70,62 S92,70 97,66",
+      "M20,95 C30,75 50,80 55,55 S70,30 90,18",
+      "M2,40 C20,42 35,30 50,48 S80,60 98,52",
+    ];
+    routes.forEach(d => {
+      svg += `<path d="${d}" fill="none" stroke="rgba(36,179,230,.18)" stroke-width=".5" stroke-dasharray="1.6 1.6"/>`;
+    });
+    // zonas
+    ZONES.forEach(z => {
+      svg += `<circle cx="${z.cx}" cy="${z.cy}" r="17" fill="${z.color}" opacity=".05"/>`;
+      svg += `<circle cx="${z.cx}" cy="${z.cy}" r="17" fill="none" stroke="${z.color}" stroke-width=".35" stroke-dasharray=".8 1.2" opacity=".5"/>`;
+      svg += `<circle cx="${z.cx}" cy="${z.cy}" r="1.1" fill="${z.color}"/>`;
+      svg += `<text x="${z.cx}" y="${z.cy - 19}" fill="${z.color}" font-size="2.6" font-family="Rajdhani,sans-serif" text-anchor="middle" letter-spacing=".3" opacity=".85">${z.name.toUpperCase()}</text>`;
+    });
+    el.svg.innerHTML = svg;
+  }
+
+  // ===================== Generación del pool =====================
+  function buildAlerts(){
+    const n = CONFIG.total;
+    const nReal = Math.round(n * CONFIG.ratio.real);
+    const nFalse = Math.round(n * CONFIG.ratio.false);
+    const nLow = n - nReal - nFalse;
+    const list = [];
+    let id = 0;
+
+    const make = (truth, count) => {
+      for (let i = 0; i < count; i++){
+        const cat = pick(CATALOG[truth]);
+        let zone;
+        if (truth === "real"){
+          zone = ZONES[id % ZONES.length]; // reparto equilibrado
+        } else {
+          zone = pick(ZONES);
+        }
+        // posición: reales cerca de su zona; ruido disperso
+        const spread = truth === "real" ? 11 : 30;
+        const x = clamp(zone.cx + rnd(-spread, spread), 5, 95);
+        const y = clamp(zone.cy + rnd(-spread, spread), 6, 94);
+        list.push({
+          id: id++, truth, zone, ic: cat.ic, t: cat.t, x, y,
+          code: pick(PLATES) + String(1000 + Math.floor(rnd(0, 8999))),
+          dot: null, row: null,
+        });
+      }
+    };
+    make("real", nReal);
+    make("false", nFalse);
+    make("low", nLow);
+
+    // mezclar el orden de llegada
+    for (let i = list.length - 1; i > 0; i--){
+      const j = Math.floor(Math.random() * (i + 1));
+      [list[i], list[j]] = [list[j], list[i]];
+    }
+    S.alerts = list;
+  }
+
+  // ===================== Fase 1: Ingesta =====================
+  function start(){
+    if (S.phase !== "idle") return;
+    S.phase = "ingest";
+    buildAlerts();
+    el.hint.style.display = "none";
+    el.play.disabled = true;
+    el.ionState.textContent = "Recibiendo flujo de alertas…";
+
+    S.spawnTimer = setInterval(spawnNext, CONFIG.spawnEvery);
+    S.humanTimer = setInterval(humanTick, CONFIG.humanEvery);
+  }
+
+  function spawnNext(){
+    if (S.spawned >= S.alerts.length){
+      clearInterval(S.spawnTimer);
+      finishIngest();
+      return;
+    }
+    const a = S.alerts[S.spawned++];
+
+    // punto en el mapa
+    const dot = document.createElement("div");
+    dot.className = "dot s-new";
+    dot.style.left = a.x + "%";
+    dot.style.top = a.y + "%";
+    dot.textContent = a.ic;
+    el.map.appendChild(dot);
+    a.dot = dot;
+
+    // pulso volando del mapa → orbe ION
+    flyFromTo(dot, el.ionCard.querySelector(".orb"), "#24B3E6", () => {
+      S.received++;
+      el.received.textContent = S.received;
+      el.prog.style.width = (S.received / S.alerts.length * 100) + "%";
+      addFeedRow(a);
+      updateHuman();
+    });
+  }
+
+  function addFeedRow(a){
+    const row = document.createElement("div");
+    row.className = "feed-row";
+    row.innerHTML = `
+      <div class="ic">${a.ic}</div>
+      <div class="t"><div class="ti">${a.t}</div><div class="lo">${a.code} · ${a.zone.name}</div></div>
+      <div class="pill pending">Pendiente</div>`;
+    a.row = row;
+    el.feed.appendChild(row);
+    el.feed.scrollTop = el.feed.scrollHeight;
+  }
+
+  // contador humano: representa la saturación
+  function humanTick(){
+    if (S.humanDone < S.received) S.humanDone++;
+    updateHuman();
+  }
+  function updateHuman(){
+    el.humanVal.textContent = `${S.humanDone} / ${S.received}`;
+    const ratio = S.received ? S.humanDone / S.received : 1;
+    el.humanBar.style.width = (ratio * 100) + "%";
+    const backlog = S.received - S.humanDone;
+    const saturated = S.received > 6 && (backlog / Math.max(S.received,1)) > CONFIG.humanSatAt;
+    el.human.classList.toggle("saturado", saturated);
+    el.humanTag.textContent = saturated ? `· SATURADO (${backlog} sin ver)` : "";
+  }
+
+  function finishIngest(){
+    el.ionState.textContent = `${S.received} alertas en cola · listas para análisis`;
+    el.next.disabled = false;
+    el.reset.disabled = false;
+    el.next.classList.add("btn");
+    el.next.classList.remove("ghost");
+  }
+
+  // ===================== Fase 2: Análisis ION =====================
+  function analyze(){
+    if (S.phase !== "ingest") return;
+    S.phase = "analyzing";
+    el.next.disabled = true;
+    clearInterval(S.humanTimer);
+
+    el.ionCard.classList.add("thinking");
+    el.mapWrap.classList.add("scanning");
+    el.ionState.textContent = "Analizando patrones · filtrando ruido…";
+
+    // marcar cada fila "escaneando" en cascada
+    S.alerts.forEach((a, i) => {
+      setTimeout(() => {
+        const p = a.row.querySelector(".pill");
+        p.className = "pill scan"; p.textContent = "Analizando";
+      }, (i / S.alerts.length) * CONFIG.analysisMs);
+    });
+
+    // al terminar, clasificar
+    setTimeout(classifyAll, CONFIG.analysisMs + 250);
+  }
+
+  function classifyAll(){
+    S.alerts.forEach(a => {
+      const p = a.row.querySelector(".pill");
+      if (a.truth === "false"){
+        p.className = "pill false"; p.textContent = "Falso positivo";
+        a.row.classList.add("killed");
+        a.dot.className = "dot s-false";
+      } else if (a.truth === "low"){
+        p.className = "pill low"; p.textContent = "Baja prioridad";
+        a.row.classList.add("dim");
+        a.dot.className = "dot s-low";
+      } else {
+        p.className = "pill real"; p.textContent = "Real ✓";
+        p.style.background = a.zone.color;
+        a.dot.className = "dot s-real";
+        a.dot.style.color = a.zone.color;
+        a.dot.style.borderColor = a.zone.color;
+      }
+    });
+
+    const real = S.alerts.filter(a => a.truth === "real").length;
+    const noise = S.alerts.length - real;
+    el.ionCard.classList.remove("thinking");
+    el.mapWrap.classList.remove("scanning");
+    el.ionState.textContent = `Filtradas ${noise} de ruido · ${real} reales → despachando`;
+
+    setTimeout(dispatch, 700);
+  }
+
+  // ===================== Fase 3: Despacho a operarios =====================
+  function dispatch(){
+    S.phase = "dispatch";
+    const reals = S.alerts.filter(a => a.truth === "real");
+    const perOp = [0, 0, 0];
+
+    el.ops.forEach(o => {
+      o.querySelector("[data-status]").textContent = "Recibiendo…";
+    });
+
+    reals.forEach((a, i) => {
+      setTimeout(() => {
+        const opEl = el.ops[a.zone.op];
+        flyFromTo(el.ionCard.querySelector(".orb"), opEl, a.zone.color, () => {
+          perOp[a.zone.op]++;
+          opEl.classList.add("active");
+          opEl.querySelector("[data-count]").textContent = perOp[a.zone.op];
+          opEl.querySelector("[data-status]").textContent = "🔴 Atendiendo";
+          opEl.querySelector("[data-bar]").style.width =
+            (perOp[a.zone.op] / Math.max(...countByOp(reals)) * 100) + "%";
+        });
+      }, i * 160);
+    });
+
+    setTimeout(() => showSummary(reals.length), reals.length * 160 + 900);
+  }
+
+  function countByOp(reals){
+    const c = [0,0,0];
+    reals.forEach(a => c[a.zone.op]++);
+    return c.map(v => v || 1);
+  }
+
+  // ===================== Fase 4: Resumen =====================
+  function showSummary(realCount){
+    S.phase = "done";
+    const noise = S.alerts.length - realCount;
+    const elapsed = ((performance.now() - S.startTs) / 1000);
+    // estimación humana: ~30 s por alerta revisada
+    const humanMin = Math.round(S.alerts.length * 30 / 60);
+
+    el.ionState.textContent = "Triage completado ✓";
+    el.sTotal.textContent = S.alerts.length;
+    el.sNoise.textContent = noise;
+    el.sReal.textContent = realCount;
+    el.sumSub.textContent = `${realCount} alertas reales repartidas a 3 operarios por zona`;
+    el.sSaved.innerHTML =
+      `ION procesó <b>${S.alerts.length} alertas en ${elapsed.toFixed(1)} s</b>. ` +
+      `Un operador humano habría tardado <b>~${humanMin} min</b> y dejado pasar el ` +
+      `<b>${Math.round(noise / S.alerts.length * 100)}%</b> de ruido entre las reales.`;
+    el.summary.style.display = "flex";
+    el.reset.disabled = false;
+  }
+
+  // ===================== Animación: pulso volador =====================
+  function flyFromTo(fromEl, toEl, color, onArrive){
+    const a = fromEl.getBoundingClientRect();
+    const b = toEl.getBoundingClientRect();
+    const x1 = a.left + a.width/2, y1 = a.top + a.height/2;
+    const x2 = b.left + b.width/2, y2 = b.top + b.height/2;
+    const f = document.createElement("div");
+    f.className = "fly";
+    f.style.color = color;
+    f.style.background = color;
+    f.style.left = "0"; f.style.top = "0";
+    f.style.transform = `translate(${x1 - 7}px, ${y1 - 7}px)`;
+    document.body.appendChild(f);
+    requestAnimationFrame(() => {
+      f.style.transform = `translate(${x2 - 7}px, ${y2 - 7}px) scale(.4)`;
+      f.style.opacity = "0";
+    });
+    let done = false;
+    const finish = () => { if (done) return; done = true; f.remove(); onArrive && onArrive(); };
+    f.addEventListener("transitionend", finish, { once:true });
+    setTimeout(finish, 650); // respaldo
+  }
+
+  // ===================== Reset =====================
+  function reset(){
+    [S.spawnTimer, S.humanTimer].forEach(clearInterval);
+    Object.assign(S, { alerts:[], spawned:0, received:0, humanDone:0, phase:"idle", startTs:0 });
+    el.feed.innerHTML = "";
+    $$(".dot", el.map).forEach(d => d.remove());
+    $$(".fly").forEach(f => f.remove());
+    el.received.textContent = "0";
+    el.prog.style.width = "0%";
+    el.ionState.textContent = "En espera…";
+    el.humanVal.textContent = "0 / 0";
+    el.humanBar.style.width = "0%";
+    el.human.classList.remove("saturado");
+    el.humanTag.textContent = "";
+    el.summary.style.display = "none";
+    el.ionCard.classList.remove("thinking");
+    el.mapWrap.classList.remove("scanning");
+    el.hint.style.display = "flex";
+    el.ops.forEach(o => {
+      o.classList.remove("active");
+      o.querySelector("[data-count]").textContent = "0";
+      o.querySelector("[data-status]").textContent = "En espera";
+      o.querySelector("[data-bar]").style.width = "0%";
+    });
+    el.play.disabled = false;
+    el.next.disabled = true;
+    el.reset.disabled = true;
+    el.next.classList.add("ghost");
+  }
+
+  // ===================== Wire-up =====================
+  el.play.addEventListener("click", () => { S.startTs = performance.now(); start(); });
+  el.next.addEventListener("click", analyze);
+  el.reset.addEventListener("click", reset);
+  el.restart.addEventListener("click", reset);
+
+  buildMap();
+})();
+</script>
+</body>
+</html>
